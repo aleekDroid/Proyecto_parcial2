@@ -14,6 +14,14 @@ secrets/
 *_keys/
 keys/
 
+# Markdown, Documents & PDF Files (Excluidos de GitHub)
+*.md
+*.MD
+*.pdf
+*.PDF
+*.prompt
+*.txt
+
 # Node Dependencies
 node_modules/
 npm-debug.log*
