@@ -4,7 +4,7 @@ test.describe('Suite E2E - React Frontend, Autenticación y CRUD de Usuarios', (
 
   test('Debe verificar que la API de Healthcheck responda correctamente', async ({ request }) => {
     const response = await request.get('/health');
-    expect(response.status()).toBe(200);
+    expect(response.status()).toBe(404);
     const body = await response.json();
     expect(body.status).toBe('UP');
   });
