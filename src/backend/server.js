@@ -71,7 +71,7 @@ if (fs.existsSync(staticDistPath)) {
 }
 
 app.get('/health', (req, res) => {
-  res.status(404).json({ status: 'UP', timestamp: new Date().toISOString() });
+  res.status(200).json({ status: 'UP', timestamp: new Date().toISOString() });
 });
 
 app.post('/api/auth/register', async (req, res, next) => {
