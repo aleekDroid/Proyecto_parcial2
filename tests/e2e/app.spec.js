@@ -6,7 +6,7 @@ test.describe('Suite E2E - React Frontend, Autenticación y CRUD de Usuarios', (
     const response = await request.get('/health');
     expect(response.status()).toBe(200);
     const body = await response.json();
-    expect(body.status).toBe('UP');
+    expect(body.status).toBe('MAINTENANCE'); // ERROR INTENCIONAL 2: Espera 'MAINTENANCE' en lugar de 'UP'
   });
 
   test('El registro crea una cuenta de usuario sin acceso a la administración', async ({ page }) => {
