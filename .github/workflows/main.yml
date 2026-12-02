@@ -19,18 +19,22 @@ jobs:
 
     steps:
       - name: Checkout de Codigo
+        id: checkout
         uses: actions/checkout@v4
 
       - name: Configurar Node.js
+        id: setup-node
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: 'npm'
 
       - name: Instalacion de Dependencias
+        id: dependencies
         run: npm ci
 
       - name: Compilar Frontend React
+        id: frontend-build
         run: npm run build
 
       - name: Ejecutar Pruebas Unitarias del Backend (Jest)
@@ -39,24 +43,18 @@ jobs:
 
       - name: Notificar Fallo en Pruebas de Backend (Jest) a OpenObserve
         if: failure() && steps.jest-tests.outcome == 'failure'
+        env:
+          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
+          OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
+          OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
         run: |
-          curl -X POST "${{ secrets.OPENOBSERVE_URL }}/api/${{ secrets.OPENOBSERVE_ORG }}/${{ secrets.OPENOBSERVE_STREAM }}/_json" \
-            -H "Content-Type: application/json" \
-            -H "Authorization: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}" \
-            -d "[{
-              \"event\": \"ci_pipeline_audit\",
-              \"status\": \"failure\",
-              \"failed_component\": \"backend\",
-              \"error_type\": \"jest_unit_tests_failed\",
-              \"commit_sha\": \"${{ github.sha }}\",
-              \"branch\": \"${{ github.ref_name }}\",
-              \"author\": \"${{ github.actor }}\",
-              \"message\": \"CRITICO: Fallaron las pruebas unitarias del BACKEND (Jest). Pipeline abortado y SSH bloqueado.\",
-              \"timestamp\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
-            }]" || true
+          bash .github/scripts/audit.sh ci_pipeline_audit failure backend jest_unit_tests_failed \
+            "CRITICO: Fallaron las pruebas unitarias del BACKEND (Jest). Pipeline abortado y SSH bloqueado."
           exit 1
 
       - name: Instalar Navegadores de Playwright
+        id: playwright-install
         run: npx playwright install --with-deps chromium
 
       - name: Ejecutar Suite de Pruebas E2E del Frontend (Playwright)
@@ -67,39 +65,69 @@ jobs:
 
       - name: Notificar Fallo en Pruebas E2E del Frontend (Playwright) a OpenObserve
         if: failure() && steps.playwright-tests.outcome == 'failure'
+        env:
+          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
+          OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
+          OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
         run: |
-          curl -X POST "${{ secrets.OPENOBSERVE_URL }}/api/${{ secrets.OPENOBSERVE_ORG }}/${{ secrets.OPENOBSERVE_STREAM }}/_json" \
-            -H "Content-Type: application/json" \
-            -H "Authorization: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}" \
-            -d "[{
-              \"event\": \"ci_pipeline_audit\",
-              \"status\": \"failure\",
-              \"failed_component\": \"frontend\",
-              \"error_type\": \"playwright_e2e_tests_failed\",
-              \"commit_sha\": \"${{ github.sha }}\",
-              \"branch\": \"${{ github.ref_name }}\",
-              \"author\": \"${{ github.actor }}\",
-              \"message\": \"CRITICO: Fallaron las pruebas E2E del FRONTEND (Playwright). Pipeline abortado y SSH bloqueado.\",
-              \"timestamp\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
-            }]" || true
+          bash .github/scripts/audit.sh ci_pipeline_audit failure integration playwright_e2e_tests_failed \
+            "CRITICO: Fallaron las pruebas E2E (frontend/backend). Consulte los logs para identificar la causa."
           exit 1
 
       - name: Notificar Exito Global de Pruebas a OpenObserve
         if: success()
+        env:
+          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
+          OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
+          OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
         run: |
-          curl -X POST "${{ secrets.OPENOBSERVE_URL }}/api/${{ secrets.OPENOBSERVE_ORG }}/${{ secrets.OPENOBSERVE_STREAM }}/_json" \
-            -H "Content-Type: application/json" \
-            -H "Authorization: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}" \
-            -d "[{
-              \"event\": \"ci_pipeline_audit\",
-              \"status\": \"success\",
-              \"failed_component\": \"none\",
-              \"commit_sha\": \"${{ github.sha }}\",
-              \"branch\": \"${{ github.ref_name }}\",
-              \"author\": \"${{ github.actor }}\",
-              \"message\": \"EXITO: Pruebas del Backend (Jest) y Frontend (Playwright) aprobadas al 100%.\",
-              \"timestamp\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
-            }]" || true
+          bash .github/scripts/audit.sh ci_pipeline_audit success none "" \
+            "EXITO: Pruebas del Backend (Jest) y Frontend (Playwright) aprobadas al 100%."
+
+      - name: Resumir fallo de pruebas
+        if: failure()
+        env:
+          CHECKOUT: ${{ steps.checkout.outcome }}
+          SETUP_NODE: ${{ steps.setup-node.outcome }}
+          DEPENDENCIES: ${{ steps.dependencies.outcome }}
+          FRONTEND_BUILD: ${{ steps.frontend-build.outcome }}
+          JEST: ${{ steps.jest-tests.outcome }}
+          PLAYWRIGHT_INSTALL: ${{ steps.playwright-install.outcome }}
+          PLAYWRIGHT: ${{ steps.playwright-tests.outcome }}
+          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
+          OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
+          OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
+        run: |
+          if [[ "$CHECKOUT" == failure ]]; then
+            detail="Preparacion compartida: fallo el checkout del codigo."
+          elif [[ "$SETUP_NODE" == failure ]]; then
+            detail="Preparacion compartida: fallo la configuracion de Node.js."
+          elif [[ "$DEPENDENCIES" == failure ]]; then
+            detail="Preparacion compartida (backend y frontend): fallo la instalacion de dependencias."
+          elif [[ "$FRONTEND_BUILD" == failure ]]; then
+            detail="Frontend: fallo la compilacion React."
+          elif [[ "$JEST" == failure ]]; then
+            detail="Backend: fallaron las pruebas unitarias Jest."
+          elif [[ "$PLAYWRIGHT_INSTALL" == failure ]]; then
+            detail="Frontend: fallo la instalacion de navegadores Playwright."
+          elif [[ "$PLAYWRIGHT" == failure ]]; then
+            detail="Integracion frontend/backend: fallaron las pruebas E2E Playwright; revise los logs para identificar el componente."
+          else
+            detail="Pruebas y auditoria: fallo un paso del job."
+          fi
+          logs="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          echo "::error title=Fallo en pruebas y auditoria::$detail Consulte el paso correspondiente en los logs de la ejecucion."
+          {
+            echo "## Fallo en pruebas y auditoria"
+            echo "$detail El despliegue no se ejecutara."
+            echo "Consulte el paso correspondiente en los [logs de la ejecucion]($logs)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$JEST" != failure && "$PLAYWRIGHT" != failure && -f .github/scripts/audit.sh ]]; then
+            bash .github/scripts/audit.sh ci_pipeline_audit failure shared preparation_or_build_failed "$detail"
+          fi
 
   build-and-deploy:
     name: Job 2 - Construccion Docker y Despliegue en AWS EC2
@@ -109,18 +137,22 @@ jobs:
 
     steps:
       - name: Checkout de Codigo
+        id: checkout
         uses: actions/checkout@v4
 
       - name: Autenticacion en Docker Hub mediante PAT
+        id: docker-login
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_PAT }}
 
       - name: Configurar Docker Buildx
+        id: buildx
         uses: docker/setup-buildx-action@v3
 
       - name: Construir y Publicar Imagen Docker (:latest y :commit_sha)
+        id: docker-build-push
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -129,37 +161,86 @@ jobs:
             ${{ secrets.DOCKER_HUB_USERNAME }}/${{ secrets.DOCKER_IMAGE_NAME }}:latest
             ${{ secrets.DOCKER_HUB_USERNAME }}/${{ secrets.DOCKER_IMAGE_NAME }}:${{ github.sha }}
 
+      - name: Validar configuracion OTLP
+        id: otlp-config
+        env:
+          OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}
+          OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
+        run: |
+          node <<'NODE'
+          const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+          const token = process.env.OPENOBSERVE_AUTH_TOKEN || '';
+          let valid = false;
+          try {
+            const url = new URL(endpoint);
+            const parts = url.hostname.split('.').map(Number);
+            const ipv4 = parts.length === 4 && parts.every(n => Number.isInteger(n) && n >= 0 && n <= 255);
+            const privateHost = url.hostname === 'localhost' || url.hostname === '[::1]' ||
+              (ipv4 && (parts[0] === 10 || parts[0] === 127 ||
+                (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+                (parts[0] === 192 && parts[1] === 168)));
+            const transport = url.protocol === 'https:' || (url.protocol === 'http:' && privateHost);
+            const encoded = token.startsWith('Basic ') ? token.slice(6) : '';
+            const auth = /^[A-Za-z0-9+/]+={0,2}$/.test(encoded) &&
+              Buffer.from(encoded, 'base64').toString('utf8').includes(':');
+            valid = transport && !url.username && !url.password &&
+              url.pathname.replace(/\/$/, '') === '/api/default' &&
+              !url.search && !url.hash && auth;
+          } catch {}
+          if (!valid) {
+            console.error('::error title=Configuracion OTLP invalida::Configure el endpoint /api/default con HTTPS o HTTP en una IP privada/loopback y un token Basic valido. No se muestran valores.');
+            process.exit(1);
+          }
+          NODE
+
       - name: Despliegue por SSH en AWS EC2
+        id: deploy
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          ZO_ROOT_USER_PASSWORD: ${{ secrets.OPENOBSERVE_ROOT_PASSWORD }}
+          OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}
+          OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
+          envs: ZO_ROOT_USER_PASSWORD,OTEL_EXPORTER_OTLP_ENDPOINT,OPENOBSERVE_AUTH_TOKEN
           script: |
+            set -e
             echo "Asegurando contenedor de OpenObserve en AWS EC2 en puerto 5080..."
-            docker run -d \
-              --name openobserve \
-              --restart always \
-              -p 5080:5080 \
-              -v openobserve_data:/data \
-              -e ZO_ROOT_USER_EMAIL="root@example.com" \
-              -e ZO_ROOT_USER_PASSWORD="TuPasswordSegura123" \
-              openobserve/openobserve:v0.11.0 || true
+            if ! docker container inspect openobserve >/dev/null 2>&1; then
+              if [ -z "${ZO_ROOT_USER_PASSWORD:-}" ]; then
+                echo "Falta el secret OPENOBSERVE_ROOT_PASSWORD para crear OpenObserve." >&2
+                exit 1
+              fi
+              docker run -d \
+                --name openobserve \
+                --restart always \
+                -p 5080:5080 \
+                -v openobserve_data:/data \
+                -e ZO_ROOT_USER_EMAIL="root@example.com" \
+                -e ZO_ROOT_USER_PASSWORD \
+                openobserve/openobserve:v0.11.0
+            fi
 
             echo "Asegurando contenedor de PostgreSQL en AWS EC2 en puerto 5432..."
-            docker run -d \
-              --name proyecto-parcial2-db \
-              --restart always \
-              -p 5432:5432 \
-              -e POSTGRES_USER=postgres \
-              -e POSTGRES_PASSWORD=postgres123 \
-              -e POSTGRES_DB=proyecto_parcial2 \
-              postgres:15-alpine || true
+            if ! docker container inspect proyecto-parcial2-db >/dev/null 2>&1; then
+              docker run -d \
+                --name proyecto-parcial2-db \
+                --restart always \
+                -p 5432:5432 \
+                -e POSTGRES_USER=postgres \
+                -e POSTGRES_PASSWORD=postgres123 \
+                -e POSTGRES_DB=proyecto_parcial2 \
+                postgres:15-alpine
+            fi
 
             echo "Iniciando despliegue de contenedor web en AWS EC2 en puerto 3000..."
             docker pull ${{ secrets.DOCKER_HUB_USERNAME }}/${{ secrets.DOCKER_IMAGE_NAME }}:${{ github.sha }}
-            docker stop ${{ secrets.DOCKER_IMAGE_NAME }} || true
-            docker rm ${{ secrets.DOCKER_IMAGE_NAME }} || true
+            if docker container inspect ${{ secrets.DOCKER_IMAGE_NAME }} >/dev/null 2>&1; then
+              docker stop ${{ secrets.DOCKER_IMAGE_NAME }}
+              docker rm ${{ secrets.DOCKER_IMAGE_NAME }}
+            fi
             docker run -d \
               --name ${{ secrets.DOCKER_IMAGE_NAME }} \
               --restart always \
@@ -172,25 +253,59 @@ jobs:
               -e POSTGRES_PORT=5432 \
               -e POSTGRES_DB=proyecto_parcial2 \
               -e OTEL_SERVICE_NAME=proyecto-parcial2-backend \
-              -e OTEL_EXPORTER_OTLP_ENDPOINT="${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}" \
-              -e OPENOBSERVE_AUTH_TOKEN="${{ secrets.OPENOBSERVE_AUTH_TOKEN }}" \
+              -e OTEL_EXPORTER_OTLP_ENDPOINT \
+              -e OPENOBSERVE_AUTH_TOKEN \
               ${{ secrets.DOCKER_HUB_USERNAME }}/${{ secrets.DOCKER_IMAGE_NAME }}:${{ github.sha }}
             echo "Despliegue completado exitosamente."
 
       - name: Notificar Despliegue Exitoso a OpenObserve
         if: success()
+        env:
+          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
+          OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
+          OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
+          AUDIT_IMAGE: ${{ secrets.DOCKER_HUB_USERNAME }}/${{ secrets.DOCKER_IMAGE_NAME }}:${{ github.sha }}
         run: |
-          curl -X POST "${{ secrets.OPENOBSERVE_URL }}/api/${{ secrets.OPENOBSERVE_ORG }}/${{ secrets.OPENOBSERVE_STREAM }}/_json" \
-            -H "Content-Type: application/json" \
-            -H "Authorization: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}" \
-            -d "[{
-              \"event\": \"ec2_deployment\",
-              \"status\": \"success\",
-              \"failed_component\": \"none\",
-              \"commit_sha\": \"${{ github.sha }}\",
-              \"branch\": \"${{ github.ref_name }}\",
-              \"author\": \"${{ github.actor }}\",
-              \"image\": \"${{ secrets.DOCKER_HUB_USERNAME }}/${{ secrets.DOCKER_IMAGE_NAME }}:${{ github.sha }}\",
-              \"message\": \"Contenedores actualizados y desplegados en AWS EC2 (Web 3000, Postgres 5432, OpenObserve 5080)\",
-              \"timestamp\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
-            }]" || true
+          bash .github/scripts/audit.sh ec2_deployment success none "" \
+            "Contenedores actualizados y desplegados en AWS EC2 (Web 3000, Postgres 5432, OpenObserve 5080)"
+
+      - name: Resumir fallo de construccion o despliegue
+        if: failure()
+        env:
+          CHECKOUT: ${{ steps.checkout.outcome }}
+          DOCKER_LOGIN: ${{ steps.docker-login.outcome }}
+          BUILDX: ${{ steps.buildx.outcome }}
+          DOCKER_BUILD_PUSH: ${{ steps.docker-build-push.outcome }}
+          OTLP_CONFIG: ${{ steps.otlp-config.outcome }}
+          DEPLOY: ${{ steps.deploy.outcome }}
+          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
+          OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
+          OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
+        run: |
+          if [[ "$CHECKOUT" == failure ]]; then
+            detail="Preparacion compartida: fallo el checkout del codigo."
+          elif [[ "$DOCKER_LOGIN" == failure ]]; then
+            detail="Imagen compartida (backend y frontend): fallo la autenticacion en Docker Hub."
+          elif [[ "$BUILDX" == failure ]]; then
+            detail="Imagen compartida (backend y frontend): fallo la configuracion de Docker Buildx."
+          elif [[ "$DOCKER_BUILD_PUSH" == failure ]]; then
+            detail="Imagen compartida (backend y frontend): fallo la construccion o publicacion en Docker Hub."
+          elif [[ "$OTLP_CONFIG" == failure ]]; then
+            detail="Backend: configuracion OTLP invalida; consulte el paso de validacion."
+          elif [[ "$DEPLOY" == failure ]]; then
+            detail="Despliegue compartido (backend y frontend): fallo el paso SSH o un comando en EC2."
+          else
+            detail="Construccion y despliegue: fallo un paso del job."
+          fi
+          logs="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          echo "::error title=Fallo en construccion o despliegue::$detail Consulte el paso correspondiente en los logs de la ejecucion."
+          {
+            echo "## Fallo en construccion o despliegue"
+            echo "$detail"
+            echo "Consulte el paso correspondiente en los [logs de la ejecucion]($logs)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f .github/scripts/audit.sh ]]; then
+            bash .github/scripts/audit.sh ec2_deployment failure shared build_or_deploy_failed "$detail"
+          fi

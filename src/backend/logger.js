@@ -1,6 +1,7 @@
 import winston from 'winston';
 import otelApi from '@opentelemetry/api';
-const { trace, logs } = otelApi;
+import { logs } from '@opentelemetry/api-logs';
+const { trace } = otelApi;
 
 const SeverityNumber = {
   INFO: 9,
@@ -9,21 +10,15 @@ const SeverityNumber = {
 };
 
 function safeEmitOtelLog(severityNumber, severityText, body, attributes) {
-  try {
-    if (logs && typeof logs.getLogger === 'function') {
-      const otelLogger = logs.getLogger('proyecto-parcial2-logger');
-      if (otelLogger && typeof otelLogger.emit === 'function') {
-        otelLogger.emit({
-          severityNumber,
-          severityText,
-          body,
-          attributes
-        });
-      }
-    }
-  } catch (err) {
-    // Fail-safe for OTEL log emission
-  }
+  const validAttributes = Object.fromEntries(
+    Object.entries(attributes).filter(([, value]) => value !== null && value !== undefined)
+  );
+  logs.getLogger('proyecto-parcial2-logger').emit({
+    severityNumber,
+    severityText,
+    body,
+    attributes: validAttributes
+  });
 }
 
 export function getActiveTraceContext() {

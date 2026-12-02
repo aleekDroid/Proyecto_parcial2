@@ -2,7 +2,8 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import otelApi from '@opentelemetry/api';
-const { trace, metrics, logs } = otelApi;
+import { logs } from '@opentelemetry/api-logs';
+const { trace, metrics } = otelApi;
 
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { Resource } from '@opentelemetry/resources';
@@ -22,8 +23,12 @@ function parseHeaders(headersStr) {
   if (!headersStr) return {};
   const headers = {};
   headersStr.split(',').forEach((pair) => {
-    const [key, val] = pair.split('=');
-    if (key && val) headers[key.trim()] = val.trim();
+    const separator = pair.indexOf('=');
+    if (separator > 0) {
+      const key = pair.slice(0, separator).trim();
+      const value = pair.slice(separator + 1).trim();
+      if (key && value) headers[key] = value;
+    }
   });
   return headers;
 }
@@ -56,15 +61,13 @@ const metricReader = new PeriodicExportingMetricReader({
 
 const logExporter = new OTLPLogExporter({
   url: `${endpoint.replace(/\/$/, '')}/v1/logs`,
-  headers
+  headers: { ...headers, 'stream-name': process.env.OTEL_LOG_STREAM_NAME || 'app_logs' }
 });
 
 const loggerProvider = new LoggerProvider({ resource });
 loggerProvider.addLogRecordProcessor(new BatchLogRecordProcessor(logExporter));
 
-if (logs && typeof logs.setGlobalLoggerProvider === 'function') {
-  logs.setGlobalLoggerProvider(loggerProvider);
-}
+logs.setGlobalLoggerProvider(loggerProvider);
 
 const sdk = new NodeSDK({
   resource,
@@ -79,10 +82,13 @@ const sdk = new NodeSDK({
 sdk.start();
 
 process.on('SIGTERM', () => {
-  sdk.shutdown()
+  Promise.all([sdk.shutdown(), loggerProvider.shutdown()])
     .then(() => console.log('OTEL SDK shutdown complete'))
-    .catch((err) => console.error('Error shutting down OTEL SDK', err))
-    .finally(() => process.exit(0));
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error('Error shutting down OTEL SDK', err);
+      process.exit(1);
+    });
 });
 
 export { sdk, trace, metrics, logs };

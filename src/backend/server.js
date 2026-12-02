@@ -40,7 +40,8 @@ app.use((req, res, next) => {
   res.on('finish', () => {
     const diff = process.hrtime(startTime);
     const durationInSeconds = diff[0] + diff[1] / 1e9;
-    const route = req.route ? req.route.path : req.path;
+    const route = req.route ? `${req.baseUrl}${req.route.path}` : 'unmatched';
+    const requestPath = req.originalUrl.split('?')[0];
     const statusCode = res.statusCode;
 
     const attributes = {
@@ -54,9 +55,9 @@ app.use((req, res, next) => {
 
     if (statusCode >= 400) {
       httpErrorsCounter.add(1, attributes);
-      logger.warn(`Petición fallida HTTP ${statusCode}`, { method: req.method, path: req.path, statusCode, durationInSeconds });
+      logger.warn(`Petición fallida HTTP ${statusCode}`, { method: req.method, path: requestPath, statusCode, durationInSeconds });
     } else {
-      logger.info(`Petición HTTP exitosa ${req.method} ${req.path}`, { method: req.method, path: req.path, statusCode, durationInSeconds });
+      logger.info(`Petición HTTP exitosa ${req.method} ${requestPath}`, { method: req.method, path: requestPath, statusCode, durationInSeconds });
     }
   });
 
@@ -88,7 +89,7 @@ app.post('/api/auth/register', async (req, res, next) => {
 
     const newUser = await createUser({ name, email, password, role: 'user' });
     const token = generateToken(newUser);
-    logger.info('Usuario registrado exitosamente', { userId: newUser.id, email: newUser.email });
+    logger.info('Usuario registrado exitosamente', { userId: newUser.id });
     res.status(201).json({ success: true, user: newUser, token });
   } catch (error) {
     next(error);
@@ -114,7 +115,7 @@ app.post('/api/auth/login', async (req, res, next) => {
 
     const token = generateToken(user);
     const { password: p, ...userWithoutPass } = user;
-    logger.info('Inicio de sesión exitoso', { userId: user.id, email: user.email });
+    logger.info('Inicio de sesión exitoso', { userId: user.id });
     res.status(200).json({ success: true, user: userWithoutPass, token });
   } catch (error) {
     next(error);
