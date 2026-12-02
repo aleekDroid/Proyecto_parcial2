@@ -44,13 +44,16 @@ jobs:
       - name: Notificar Fallo en Pruebas de Backend (Jest) a OpenObserve
         if: failure() && steps.jest-tests.outcome == 'failure'
         env:
-          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_SSH_HOST_KEY: ${{ secrets.EC2_SSH_HOST_KEY }}
           OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
           OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
           OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
         run: |
           bash .github/scripts/audit.sh ci_pipeline_audit failure backend jest_unit_tests_failed \
-            "CRITICO: Fallaron las pruebas unitarias del BACKEND (Jest). Pipeline abortado y SSH bloqueado."
+            "CRITICO: Fallaron las pruebas unitarias del BACKEND (Jest). Despliegue bloqueado."
           exit 1
 
       - name: Instalar Navegadores de Playwright
@@ -66,19 +69,25 @@ jobs:
       - name: Notificar Fallo en Pruebas E2E del Frontend (Playwright) a OpenObserve
         if: failure() && steps.playwright-tests.outcome == 'failure'
         env:
-          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_SSH_HOST_KEY: ${{ secrets.EC2_SSH_HOST_KEY }}
           OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
           OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
           OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
         run: |
           bash .github/scripts/audit.sh ci_pipeline_audit failure integration playwright_e2e_tests_failed \
-            "CRITICO: Fallaron las pruebas E2E (frontend/backend). Consulte los logs para identificar la causa."
+            "CRITICO: Fallaron las pruebas E2E (frontend/backend). Despliegue bloqueado; consulte los logs para identificar la causa."
           exit 1
 
       - name: Notificar Exito Global de Pruebas a OpenObserve
         if: success()
         env:
-          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_SSH_HOST_KEY: ${{ secrets.EC2_SSH_HOST_KEY }}
           OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
           OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
           OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
@@ -96,7 +105,10 @@ jobs:
           JEST: ${{ steps.jest-tests.outcome }}
           PLAYWRIGHT_INSTALL: ${{ steps.playwright-install.outcome }}
           PLAYWRIGHT: ${{ steps.playwright-tests.outcome }}
-          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_SSH_HOST_KEY: ${{ secrets.EC2_SSH_HOST_KEY }}
           OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
           OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
           OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
@@ -261,7 +273,10 @@ jobs:
       - name: Notificar Despliegue Exitoso a OpenObserve
         if: success()
         env:
-          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_SSH_HOST_KEY: ${{ secrets.EC2_SSH_HOST_KEY }}
           OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
           OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
           OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
@@ -279,7 +294,10 @@ jobs:
           DOCKER_BUILD_PUSH: ${{ steps.docker-build-push.outcome }}
           OTLP_CONFIG: ${{ steps.otlp-config.outcome }}
           DEPLOY: ${{ steps.deploy.outcome }}
-          OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_SSH_HOST_KEY: ${{ secrets.EC2_SSH_HOST_KEY }}
           OPENOBSERVE_ORG: ${{ secrets.OPENOBSERVE_ORG }}
           OPENOBSERVE_STREAM: ${{ secrets.OPENOBSERVE_STREAM }}
           OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
