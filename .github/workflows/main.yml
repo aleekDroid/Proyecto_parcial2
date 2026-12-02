@@ -14,7 +14,7 @@ on:
 
 jobs:
   test-and-audit:
-    name: Job 1 - Pruebas Unitarias (Jest), E2E (Playwright) y Auditoria OpenObserve
+    name: Job 1 - Pruebas Unitarias Backend (Jest), E2E Frontend (Playwright) y Auditoria
     runs-on: ubuntu-latest
 
     steps:
@@ -33,49 +33,73 @@ jobs:
       - name: Compilar Frontend React
         run: npm run build
 
-      - name: Ejecutar Pruebas Unitarias de Backend (Jest)
+      - name: Ejecutar Pruebas Unitarias del Backend (Jest)
+        id: jest-tests
         run: npm run test:unit
+
+      - name: Notificar Fallo en Pruebas de Backend (Jest) a OpenObserve
+        if: failure() && steps.jest-tests.outcome == 'failure'
+        run: |
+          curl -X POST "${{ secrets.OPENOBSERVE_URL }}/api/${{ secrets.OPENOBSERVE_ORG }}/${{ secrets.OPENOBSERVE_STREAM }}/_json" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}" \
+            -d "[{
+              \"event\": \"ci_pipeline_audit\",
+              \"status\": \"failure\",
+              \"failed_component\": \"backend\",
+              \"error_type\": \"jest_unit_tests_failed\",
+              \"commit_sha\": \"${{ github.sha }}\",
+              \"branch\": \"${{ github.ref_name }}\",
+              \"author\": \"${{ github.actor }}\",
+              \"message\": \"CRITICO: Fallaron las pruebas unitarias del BACKEND (Jest). Pipeline abortado y SSH bloqueado.\",
+              \"timestamp\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
+            }]" || true
+          exit 1
 
       - name: Instalar Navegadores de Playwright
         run: npx playwright install --with-deps chromium
 
-      - name: Ejecutar Suite de Pruebas E2E (Playwright)
+      - name: Ejecutar Suite de Pruebas E2E del Frontend (Playwright)
+        id: playwright-tests
         env:
           FAIL_PIPELINE: ${{ github.event.inputs.fail_pipeline || 'false' }}
         run: npm run test:e2e
 
-      - name: Notificar Exito de Pruebas a OpenObserve
+      - name: Notificar Fallo en Pruebas E2E del Frontend (Playwright) a OpenObserve
+        if: failure() && steps.playwright-tests.outcome == 'failure'
+        run: |
+          curl -X POST "${{ secrets.OPENOBSERVE_URL }}/api/${{ secrets.OPENOBSERVE_ORG }}/${{ secrets.OPENOBSERVE_STREAM }}/_json" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}" \
+            -d "[{
+              \"event\": \"ci_pipeline_audit\",
+              \"status\": \"failure\",
+              \"failed_component\": \"frontend\",
+              \"error_type\": \"playwright_e2e_tests_failed\",
+              \"commit_sha\": \"${{ github.sha }}\",
+              \"branch\": \"${{ github.ref_name }}\",
+              \"author\": \"${{ github.actor }}\",
+              \"message\": \"CRITICO: Fallaron las pruebas E2E del FRONTEND (Playwright). Pipeline abortado y SSH bloqueado.\",
+              \"timestamp\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
+            }]" || true
+          exit 1
+
+      - name: Notificar Exito Global de Pruebas a OpenObserve
         if: success()
         run: |
           curl -X POST "${{ secrets.OPENOBSERVE_URL }}/api/${{ secrets.OPENOBSERVE_ORG }}/${{ secrets.OPENOBSERVE_STREAM }}/_json" \
             -H "Content-Type: application/json" \
             -H "Authorization: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}" \
             -d "[{
-              \"event\": \"playwright_e2e_tests\",
+              \"event\": \"ci_pipeline_audit\",
               \"status\": \"success\",
+              \"failed_component\": \"none\",
               \"commit_sha\": \"${{ github.sha }}\",
               \"branch\": \"${{ github.ref_name }}\",
               \"author\": \"${{ github.actor }}\",
-              \"message\": \"Suite de pruebas Unitarias (Jest) y E2E (Playwright) aprobadas exitosamente\",
+              \"message\": \"EXITO: Pruebas del Backend (Jest) y Frontend (Playwright) aprobadas al 100%.\",
               \"timestamp\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
-            }]"
-
-      - name: Notificar Fallo de Pruebas a OpenObserve y Abortar Pipeline
-        if: failure()
-        run: |
-          curl -X POST "${{ secrets.OPENOBSERVE_URL }}/api/${{ secrets.OPENOBSERVE_ORG }}/${{ secrets.OPENOBSERVE_STREAM }}/_json" \
-            -H "Content-Type: application/json" \
-            -H "Authorization: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}" \
-            -d "[{
-              \"event\": \"playwright_e2e_tests\",
-              \"status\": \"failure\",
-              \"commit_sha\": \"${{ github.sha }}\",
-              \"branch\": \"${{ github.ref_name }}\",
-              \"author\": \"${{ github.actor }}\",
-              \"message\": \"Pruebas fallidas. Pipeline abortado. Conexion SSH a EC2 bloqueada.\",
-              \"timestamp\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
-            }]"
-          exit 1
+            }]" || true
 
   build-and-deploy:
     name: Job 2 - Construccion Docker y Despliegue en AWS EC2
@@ -112,6 +136,16 @@ jobs:
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
+            echo "Asegurando contenedor de OpenObserve en AWS EC2 en puerto 5080..."
+            docker run -d \
+              --name openobserve \
+              --restart always \
+              -p 5080:5080 \
+              -v openobserve_data:/data \
+              -e ZO_ROOT_USER_EMAIL="root@example.com" \
+              -e ZO_ROOT_USER_PASSWORD="TuPasswordSegura123" \
+              openobserve/openobserve:v0.11.0 || true
+
             echo "Asegurando contenedor de PostgreSQL en AWS EC2 en puerto 5432..."
             docker run -d \
               --name proyecto-parcial2-db \
@@ -152,10 +186,11 @@ jobs:
             -d "[{
               \"event\": \"ec2_deployment\",
               \"status\": \"success\",
+              \"failed_component\": \"none\",
               \"commit_sha\": \"${{ github.sha }}\",
               \"branch\": \"${{ github.ref_name }}\",
               \"author\": \"${{ github.actor }}\",
               \"image\": \"${{ secrets.DOCKER_HUB_USERNAME }}/${{ secrets.DOCKER_IMAGE_NAME }}:${{ github.sha }}\",
-              \"message\": \"Contenedores actualizados y desplegados en AWS EC2 (Web 3000, Postgres 5432)\",
+              \"message\": \"Contenedores actualizados y desplegados en AWS EC2 (Web 3000, Postgres 5432, OpenObserve 5080)\",
               \"timestamp\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
-            }]"
+            }]" || true
