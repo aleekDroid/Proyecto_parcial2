@@ -29,7 +29,7 @@ exporters:
     endpoint: "${OPENOBSERVE_ENDPOINT}"
     headers:
       Authorization: "${OPENOBSERVE_AUTH_TOKEN}"
-    encoding: json
+    encoding: proto
 
 service:
   pipelines:
