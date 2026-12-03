@@ -14,7 +14,7 @@ export default function Login({ onLoginSuccess, onError }) {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        onError('Error intencional de inicio de sesión en el frontend');
+        onLoginSuccess(data);
       } else {
         onError(data.message || 'Credenciales inválidas');
       }
