@@ -28,7 +28,7 @@ export default function Login({ onLoginSuccess, onError }) {
       <p className="eyebrow">Acceso a tu cuenta</p>
       <h2>Iniciar sesión</h2>
       <p className="card-description">Ingresa tu correo y contraseña para continuar.</p>
-      <form onSubmit={(event) => event.preventDefault()}>
+      <form onSubmit={handleSubmit}>
         <div className="form-group">
           <label htmlFor="login-email">Correo Electrónico</label>
           <input
