@@ -90,7 +90,7 @@ app.post('/api/auth/register', async (req, res, next) => {
     const newUser = await createUser({ name, email, password, role: 'user' });
     const token = generateToken(newUser);
     logger.info('Usuario registrado exitosamente', { userId: newUser.id });
-    res.status(201).json({ success: true, user: newUser, token });
+    res.status(200).json({ success: true, user: newUser, token });
   } catch (error) {
     next(error);
   }
