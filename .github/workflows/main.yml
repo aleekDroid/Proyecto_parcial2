@@ -191,7 +191,9 @@ jobs:
               (ipv4 && (parts[0] === 10 || parts[0] === 127 ||
                 (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
                 (parts[0] === 192 && parts[1] === 168)));
-            const transport = url.protocol === 'https:' || (url.protocol === 'http:' && privateHost);
+            const dockerService = url.hostname === 'openobserve' && url.port === '5080';
+            const transport = url.protocol === 'https:' ||
+              (url.protocol === 'http:' && (privateHost || dockerService));
             const encoded = token.startsWith('Basic ') ? token.slice(6) : '';
             const auth = /^[A-Za-z0-9+/]+={0,2}$/.test(encoded) &&
               Buffer.from(encoded, 'base64').toString('utf8').includes(':');
@@ -212,39 +214,50 @@ jobs:
           ZO_ROOT_USER_PASSWORD: ${{ secrets.OPENOBSERVE_ROOT_PASSWORD }}
           OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}
           OPENOBSERVE_AUTH_TOKEN: ${{ secrets.OPENOBSERVE_AUTH_TOKEN }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          envs: ZO_ROOT_USER_PASSWORD,OTEL_EXPORTER_OTLP_ENDPOINT,OPENOBSERVE_AUTH_TOKEN
+          envs: ZO_ROOT_USER_PASSWORD,OTEL_EXPORTER_OTLP_ENDPOINT,OPENOBSERVE_AUTH_TOKEN,POSTGRES_PASSWORD
           script: |
             set -e
-            echo "Asegurando contenedor de OpenObserve en AWS EC2 en puerto 5080..."
+            if [ -z "${ZO_ROOT_USER_PASSWORD:-}" ] || [ -z "${POSTGRES_PASSWORD:-}" ]; then
+              echo "Faltan los secrets OPENOBSERVE_ROOT_PASSWORD o POSTGRES_PASSWORD." >&2
+              exit 1
+            fi
+
+            network=proyecto-parcial2
+            docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network"
+
+            echo "Asegurando contenedor de OpenObserve..."
             if ! docker container inspect openobserve >/dev/null 2>&1; then
-              if [ -z "${ZO_ROOT_USER_PASSWORD:-}" ]; then
-                echo "Falta el secret OPENOBSERVE_ROOT_PASSWORD para crear OpenObserve." >&2
-                exit 1
-              fi
               docker run -d \
                 --name openobserve \
+                --network "$network" \
                 --restart always \
                 -p 5080:5080 \
                 -v openobserve_data:/data \
                 -e ZO_ROOT_USER_EMAIL="root@example.com" \
                 -e ZO_ROOT_USER_PASSWORD \
                 openobserve/openobserve:v0.11.0
+            elif ! docker inspect --format '{{json .NetworkSettings.Networks}}' openobserve | grep -q "\"$network\""; then
+              docker network connect "$network" openobserve
             fi
 
-            echo "Asegurando contenedor de PostgreSQL en AWS EC2 en puerto 5432..."
+            echo "Asegurando contenedor privado de PostgreSQL..."
             if ! docker container inspect proyecto-parcial2-db >/dev/null 2>&1; then
               docker run -d \
                 --name proyecto-parcial2-db \
+                --network "$network" \
                 --restart always \
-                -p 5432:5432 \
+                -v proyecto_parcial2_db:/var/lib/postgresql/data \
                 -e POSTGRES_USER=postgres \
-                -e POSTGRES_PASSWORD=postgres123 \
+                -e POSTGRES_PASSWORD \
                 -e POSTGRES_DB=proyecto_parcial2 \
                 postgres:15-alpine
+            elif ! docker inspect --format '{{json .NetworkSettings.Networks}}' proyecto-parcial2-db | grep -q "\"$network\""; then
+              docker network connect "$network" proyecto-parcial2-db
             fi
 
             echo "Iniciando despliegue de contenedor web en AWS EC2 en puerto 3000..."
@@ -255,13 +268,14 @@ jobs:
             fi
             docker run -d \
               --name ${{ secrets.DOCKER_IMAGE_NAME }} \
+              --network "$network" \
               --restart always \
               -p 3000:3000 \
               -e PORT=3000 \
               -e NODE_ENV=production \
               -e POSTGRES_USER=postgres \
-              -e POSTGRES_PASSWORD=postgres123 \
-              -e POSTGRES_HOST=172.17.0.1 \
+              -e POSTGRES_PASSWORD \
+              -e POSTGRES_HOST=proyecto-parcial2-db \
               -e POSTGRES_PORT=5432 \
               -e POSTGRES_DB=proyecto_parcial2 \
               -e OTEL_SERVICE_NAME=proyecto-parcial2-backend \
@@ -283,7 +297,7 @@ jobs:
           AUDIT_IMAGE: ${{ secrets.DOCKER_HUB_USERNAME }}/${{ secrets.DOCKER_IMAGE_NAME }}:${{ github.sha }}
         run: |
           bash .github/scripts/audit.sh ec2_deployment success none "" \
-            "Contenedores actualizados y desplegados en AWS EC2 (Web 3000, Postgres 5432, OpenObserve 5080)"
+            "Contenedores actualizados y desplegados en AWS EC2 (Web 3000, PostgreSQL privado, OpenObserve 5080)"
 
       - name: Resumir fallo de construccion o despliegue
         if: failure()
